@@ -51,17 +51,26 @@ export function drawWorld(renderer, world, ship, scan, time) {
     ctx.fillRect(sx - neb.r, sy - neb.r, neb.r * 2, neb.r * 2);
   }
 
-  // Stars, twinkling slowly.
+  // Stars, twinkling slowly. Bright ones carry their own colour.
   for (const star of world.stars) {
     const sx = star.x - cam.x;
     const sy = star.y - cam.y;
     if (sx < 0 || sx > w || sy < 0 || sy > h) continue;
     const a = star.a * (0.7 + 0.3 * Math.sin(time * 1.4 + star.tw));
     ctx.globalAlpha = a;
-    ctx.fillStyle = COLORS.star;
+    ctx.fillStyle = star.c || COLORS.star;
     ctx.fillRect(sx, sy, star.r, star.r);
   }
   ctx.globalAlpha = 1;
+
+  // Solar storms: red swirls that burn fuel. They sit in open space, on
+  // the roads between systems — a route through one is a decision.
+  for (const storm of world.storms || []) {
+    const sx = storm.x - cam.x;
+    const sy = storm.y - cam.y;
+    if (sx < -storm.r || sx > w + storm.r || sy < -storm.r || sy > h + storm.r) continue;
+    drawStorm(ctx, storm, sx, sy, time);
+  }
 
   // Lanes between systems.
   ctx.lineWidth = 1;
@@ -85,17 +94,17 @@ export function drawWorld(renderer, world, ship, scan, time) {
     const sx = sys.x - cam.x;
     const sy = sys.y - cam.y;
     if (sx < -120 || sx > w + 120 || sy < -120 || sy > h + 120) continue;
-    const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, sys.r * 3.2);
+    const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, sys.r * 4.2);
     g.addColorStop(0, sys.color);
     g.addColorStop(0.35, sys.color + '44');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(sx, sy, sys.r * 3.2, 0, Math.PI * 2);
+    ctx.arc(sx, sy, sys.r * 4.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = sys.color;
     ctx.beginPath();
-    ctx.arc(sx, sy, sys.r * 0.55, 0, Math.PI * 2);
+    ctx.arc(sx, sy, sys.r * 0.62, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = COLORS.dim;
     ctx.font = '600 12px system-ui, sans-serif';
@@ -136,16 +145,30 @@ export function drawWorld(renderer, world, ship, scan, time) {
     ctx.globalAlpha = 1;
   }
 
-  // The scan pulse: a ring racing outward.
+  // The scan pulse: a ring racing outward, with a soft wave behind it so
+  // the pulse reads as an answer, not an empty circle.
   if (scan.pulse) {
     const px = scan.pulse.x - cam.x;
     const py = scan.pulse.y - cam.y;
     const frac = scan.pulse.r / scan.pulse.max;
+    const fill = ctx.createRadialGradient(px, py, 0, px, py, scan.pulse.r);
+    fill.addColorStop(0, 'rgba(111, 211, 255, 0.05)');
+    fill.addColorStop(0.8, 'rgba(111, 211, 255, 0.02)');
+    fill.addColorStop(1, 'rgba(111, 211, 255, 0)');
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.arc(px, py, scan.pulse.r, 0, Math.PI * 2);
+    ctx.fill();
     ctx.strokeStyle = COLORS.cyan;
     ctx.globalAlpha = Math.max(0, 0.9 - frac * 0.8);
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.arc(px, py, scan.pulse.r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = Math.max(0, 0.5 - frac * 0.4);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(px, py, scan.pulse.r * 0.68, 0, Math.PI * 2);
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
@@ -155,10 +178,12 @@ export function drawWorld(renderer, world, ship, scan, time) {
   drawShip(ctx, ship, cam, time);
 }
 
-/** One site, drawn by kind. */
+/** One site, drawn by kind. Sites paint 1.35x their game radius so a planet
+ * reads as a place at a glance; the game radius still rules surveys. */
 function drawSite(ctx, site, sx, sy, time) {
   const surveyed = site.surveyed;
   const revealed = site.revealed || surveyed;
+  const vr = site.r * 1.35; // visual radius
   // Unrevealed sites are a faint "?" — something is there, but what?
   if (!revealed) {
     ctx.strokeStyle = 'rgba(207, 227, 255, 0.45)';
@@ -177,13 +202,13 @@ function drawSite(ctx, site, sx, sy, time) {
     ctx.strokeStyle = site.color;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(sx, sy, site.r, 0, Math.PI * 2);
+    ctx.arc(sx, sy, vr, 0, Math.PI * 2);
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(sx - site.r, sy);
-    ctx.lineTo(sx + site.r, sy);
-    ctx.moveTo(sx, sy - site.r);
-    ctx.lineTo(sx, sy + site.r);
+    ctx.moveTo(sx - vr, sy);
+    ctx.lineTo(sx + vr, sy);
+    ctx.moveTo(sx, sy - vr);
+    ctx.lineTo(sx, sy + vr);
     ctx.stroke();
     ctx.fillStyle = site.color;
     ctx.beginPath();
@@ -191,17 +216,21 @@ function drawSite(ctx, site, sx, sy, time) {
     ctx.fill();
   } else if (site.kind === 'giant') {
     // A gas giant: banded disc.
-    const g = ctx.createRadialGradient(sx - site.r * 0.3, sy - site.r * 0.3, 2, sx, sy, site.r);
+    const g = ctx.createRadialGradient(sx - vr * 0.3, sy - vr * 0.3, 2, sx, sy, vr);
     g.addColorStop(0, site.color);
     g.addColorStop(1, '#5a3418');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(sx, sy, site.r, 0, Math.PI * 2);
+    ctx.arc(sx, sy, vr, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = 'rgba(255,255,255,0.25)';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.ellipse(sx, sy, site.r * 1.05, site.r * 0.32, -0.3, 0, Math.PI * 2);
+    ctx.ellipse(sx, sy, vr * 1.05, vr * 0.32, -0.3, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.beginPath();
+    ctx.ellipse(sx, sy + vr * 0.28, vr * 0.9, vr * 0.2, -0.3, 0, Math.PI * 2);
     ctx.stroke();
   } else if (site.kind === 'relic') {
     // A relic: a gold diamond, gently pulsing.
@@ -210,13 +239,13 @@ function drawSite(ctx, site, sx, sy, time) {
     ctx.translate(sx, sy);
     ctx.rotate(Math.PI / 4);
     ctx.fillStyle = site.color;
-    const s = site.r * pulse;
+    const s = vr * pulse;
     ctx.fillRect(-s / 2, -s / 2, s, s);
     ctx.restore();
     ctx.strokeStyle = site.color;
     ctx.globalAlpha = 0.5;
     ctx.beginPath();
-    ctx.arc(sx, sy, site.r + 8, 0, Math.PI * 2);
+    ctx.arc(sx, sy, vr + 8, 0, Math.PI * 2);
     ctx.stroke();
     ctx.globalAlpha = 1;
   } else if (site.kind === 'signal') {
@@ -224,26 +253,43 @@ function drawSite(ctx, site, sx, sy, time) {
     ctx.strokeStyle = site.color;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(sx, sy, site.r, 0, Math.PI * 2);
+    ctx.arc(sx, sy, vr, 0, Math.PI * 2);
     ctx.stroke();
     ctx.fillStyle = site.color;
     ctx.beginPath();
     ctx.arc(sx, sy, 3, 0, Math.PI * 2);
     ctx.fill();
   } else {
-    // A planet: a disc with a terminator shade and, sometimes, a ring.
-    const g = ctx.createRadialGradient(sx - site.r * 0.35, sy - site.r * 0.35, 2, sx, sy, site.r);
+    // A planet: a disc with a terminator shade, a darker surface patch and,
+    // sometimes, a ring — plus a thin atmosphere rim so it reads as a world.
+    const g = ctx.createRadialGradient(sx - vr * 0.35, sy - vr * 0.35, 2, sx, sy, vr);
     g.addColorStop(0, site.color);
     g.addColorStop(1, '#0a0f1e');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(sx, sy, site.r, 0, Math.PI * 2);
+    ctx.arc(sx, sy, vr, 0, Math.PI * 2);
     ctx.fill();
+    // One surface patch, placed by a fixed hash of the site's position so
+    // the same planet always paints the same patch (no Math.random here).
+    const hash = Math.sin(site.x * 12.9898 + site.y * 78.233) * 43758.5453;
+    const patch = hash - Math.floor(hash);
+    const pa = patch * Math.PI * 2;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(sx + Math.cos(pa) * vr * 0.35, sy + Math.sin(pa) * vr * 0.3, vr * 0.34, vr * 0.2, pa, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = site.color;
+    ctx.globalAlpha = 0.45;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(sx, sy, vr, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
     if (site.r >= 22) {
       ctx.strokeStyle = 'rgba(255,255,255,0.18)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.ellipse(sx, sy, site.r * 1.25, site.r * 0.3, -0.35, 0, Math.PI * 2);
+      ctx.ellipse(sx, sy, vr * 1.25, vr * 0.3, -0.35, 0, Math.PI * 2);
       ctx.stroke();
     }
   }
@@ -252,16 +298,48 @@ function drawSite(ctx, site, sx, sy, time) {
     ctx.strokeStyle = COLORS.gold;
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(sx + site.r * 0.4, sy - site.r - 2);
-    ctx.lineTo(sx + site.r * 0.75, sy - site.r + 5);
-    ctx.lineTo(sx + site.r * 1.15, sy - site.r - 8);
+    ctx.moveTo(sx + vr * 0.4, sy - vr - 2);
+    ctx.lineTo(sx + vr * 0.75, sy - vr + 5);
+    ctx.lineTo(sx + vr * 1.15, sy - vr - 8);
     ctx.stroke();
   }
   // Name under the site.
   ctx.fillStyle = surveyed ? COLORS.gold : COLORS.text;
   ctx.font = '600 12px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(site.name, sx, sy + site.r + 16);
+  ctx.fillText(site.name, sx, sy + vr + 16);
+}
+
+/** A solar storm: a dashed danger ring, a warm core glow, and three arcs
+ * turning slowly — the swirl is a sum of sines of the frame time, so the
+ * same moment always paints the same storm. */
+function drawStorm(ctx, storm, sx, sy, time) {
+  const core = ctx.createRadialGradient(sx, sy, 0, sx, sy, storm.r);
+  core.addColorStop(0, 'rgba(255, 90, 50, 0.16)');
+  core.addColorStop(1, 'rgba(255, 90, 50, 0)');
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.arc(sx, sy, storm.r, 0, Math.PI * 2);
+  ctx.fill();
+  for (let k = 0; k < 3; k += 1) {
+    const a0 = time * (0.25 + k * 0.07) + k * 2.1;
+    ctx.strokeStyle = `rgba(255, ${110 + k * 20}, 60, ${0.5 - k * 0.12})`;
+    ctx.lineWidth = 6 - k * 1.5;
+    ctx.beginPath();
+    ctx.arc(sx, sy, storm.r * (0.55 + k * 0.16), a0, a0 + 1.5);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(255, 90, 60, 0.55)';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([8, 10]);
+  ctx.beginPath();
+  ctx.arc(sx, sy, storm.r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#ff8a6a';
+  ctx.font = '600 11px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('SOLAR STORM', sx, sy + storm.r + 16);
 }
 
 /** The ship, drawn at its position and angle, with flame and trail. */
@@ -286,6 +364,7 @@ function drawShip(ctx, ship, cam, time) {
   ctx.save();
   ctx.translate(sx, sy);
   ctx.rotate(ship.angle + Math.PI / 2);
+  ctx.scale(1.25, 1.25); // the ship reads at a glance, even shrunk
   // Engine flame while thrusting, flickering. The flicker is a sum of
   // sines of the frame time, so the same moment always paints the same
   // flame (no Math.random in the renderer: a staged frame is repeatable).

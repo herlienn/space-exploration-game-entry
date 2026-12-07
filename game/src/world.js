@@ -5,6 +5,7 @@
 
 import { createRandom, randomRange } from './random.js';
 import { WORLD_W, WORLD_H } from './config.js';
+import { createStorms } from './storms.js';
 
 // Every site worth reaching. kind: planet | giant | station | relic | signal.
 // refuel: station (buy fuel), scoop (free, slow), refinery (buy fuel).
@@ -70,25 +71,28 @@ const LANE_DEFS = [
 export function createWorld(seed) {
   const rng = createRandom(seed);
   const stars = [];
-  for (let i = 0; i < 240; i++) {
+  for (let i = 0; i < 650; i++) {
+    const bright = i % 26 === 0;
     stars.push({
       x: rng() * WORLD_W, y: rng() * WORLD_H,
-      r: randomRange(rng, 0.6, 1.9), tw: rng() * Math.PI * 2,
-      a: randomRange(rng, 0.35, 0.95),
+      r: bright ? randomRange(rng, 2.2, 3.0) : randomRange(rng, 0.6, 2.2),
+      tw: rng() * Math.PI * 2,
+      a: bright ? randomRange(rng, 0.9, 1) : randomRange(rng, 0.35, 0.95),
+      c: bright ? ['#ffd76a', '#9fd3ff', '#ffb4a0', '#dfe9ff'][i % 4] : null,
     });
   }
   const nebulae = [];
-  const nebColors = ['rgba(88, 60, 160, 0.16)', 'rgba(24, 120, 130, 0.14)', 'rgba(150, 60, 90, 0.12)'];
-  for (let i = 0; i < 9; i++) {
+  const nebColors = ['rgba(88, 60, 160, 0.20)', 'rgba(24, 120, 130, 0.18)', 'rgba(150, 60, 90, 0.16)', 'rgba(40, 140, 90, 0.14)'];
+  for (let i = 0; i < 16; i++) {
     nebulae.push({
-      x: rng() * WORLD_W, y: rng() * WORLD_H, r: randomRange(rng, 260, 520),
+      x: rng() * WORLD_W, y: rng() * WORLD_H, r: randomRange(rng, 260, 600),
       color: nebColors[i % nebColors.length],
     });
   }
   const systems = SYSTEM_DEFS.map((s) => ({ ...s }));
   const sites = SITE_DEFS.map((s) => ({ ...s, revealed: false, surveyed: false }));
   const lanes = LANE_DEFS.map(([a, b]) => ({ a, b, hidden: a === 'hollow' || b === 'hollow' }));
-  return { seed, stars, nebulae, systems, sites, lanes, hiddenRevealed: false, bloomOn: false };
+  return { seed, stars, nebulae, systems, sites, lanes, storms: createStorms(), hiddenRevealed: false, bloomOn: false };
 }
 
 /** A system by id. */

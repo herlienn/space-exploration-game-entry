@@ -180,6 +180,13 @@ function drawMinimap(renderer, game) {
     ctx.fillStyle = COLORS.gold;
     ctx.fillRect(x + site.x * sx - 1.5, y + site.y * sy - 1.5, 3, 3);
   }
+  // Solar storms: red marks, so the chart shows the danger too.
+  for (const storm of world.storms || []) {
+    ctx.fillStyle = '#ff6b4a';
+    ctx.beginPath();
+    ctx.arc(x + storm.x * sx, y + storm.y * sy, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
   // The ship.
   ctx.fillStyle = COLORS.bright;
   ctx.beginPath();
@@ -220,6 +227,7 @@ function drawHints(renderer, game) {
     }
   }
   if (game.survey && game.survey.active) hint = `Surveying ${game.survey.site.name} — hold steady…`;
+  if (game.inStorm) hint = 'SOLAR STORM — fuel draining. Burn clear of the red swirl.';
   if (ship.fuel <= 0) hint = 'OUT OF FUEL — drifting. Rescue costs 50 CR (press R near help, or wait).';
   if (ship.fuel < 20 && ship.fuel > 0) hint = 'LOW FUEL — find a station, a refinery, or a gas giant to scoop.';
   ctx.fillStyle = COLORS.panel;
@@ -261,14 +269,17 @@ function drawBanner(renderer, banner, w, h) {
   const { ctx } = renderer;
   ctx.textAlign = 'center';
   ctx.fillStyle = 'rgba(7, 11, 24, 0.55)';
-  ctx.fillRect(0, h * 0.26 - 46, w, 96);
+  // The band sits high (0.20 of the height) so a banner never covers the
+  // ship or the site it celebrates — the discovery shot's star used to sit
+  // behind the subtitle text.
+  ctx.fillRect(0, h * 0.20 - 46, w, 96);
   ctx.fillStyle = banner.color;
   ctx.font = '700 34px system-ui, sans-serif';
-  ctx.fillText(banner.title, w / 2, h * 0.26);
+  ctx.fillText(banner.title, w / 2, h * 0.20);
   ctx.fillStyle = COLORS.text;
   ctx.font = '15px system-ui, sans-serif';
   const lines = wrapText(ctx, banner.sub, w * 0.7);
-  lines.forEach((line, i) => ctx.fillText(line, w / 2, h * 0.26 + 30 + i * 20));
+  lines.forEach((line, i) => ctx.fillText(line, w / 2, h * 0.20 + 30 + i * 20));
 }
 
 /** Title screen: the game, the pitch, the keys, the best run. */
@@ -323,6 +334,7 @@ export function drawHelp(renderer) {
     ['Click a site', 'Plot a route — the readout estimates the fuel'],
     ['R', 'Buy fuel at a station or refinery (10 CR = 25 fuel)'],
     ['Gas giants', 'Fly close to scoop fuel free, slowly'],
+    ['Solar storms', 'Red swirls that burn fuel — fly around them, or pay the tank'],
     ['P / Esc', 'Pause'],
     ['M', 'Mute'],
     ['', ''],

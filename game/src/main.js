@@ -2,6 +2,16 @@
 // world advances in fixed 1/60 s steps, and the renderer paints what is
 // there. The game moves between four screens: title, play, paused and end.
 //
+// The game: fly the survey ship SSV Longlight across a 4200x3000 chart of
+// ten star systems and nineteen sites. WASD thrusts with drift, SPACE scans,
+// E surveys, clicks plot routes. Fuel is the binding decision: thrust burns
+// it, stations sell it, gas giants scoop it free, and solar storms burn it.
+// Three keystones change the map — an Ancient Star Chart reveals a hidden
+// system, a Precursor Relay lights every unmapped site, a Helium-3 Bloom
+// opens free fuel at gas giants. Win by surveying ten sites, including all
+// three keystones, and docking home before Sol 12; run dry without rescue
+// credits, or be recalled at Sol 12, and the expedition fails.
+//
 // ?seed=N fixes the sky. ?shot=cover|scan|discovery|far (with &seed=N)
 // stages that scene instead of running the loop, paints it twice and sets
 // window.__shotReady for a screenshot.
@@ -10,10 +20,11 @@ import { createRandom } from './random.js';
 import { createWorld, nearestSite, applyDiscovery, isSurveyReady, siteById } from './world.js';
 import { createShip, stepShip, refuelNear, buyFuel, plotRoute, clearRoute, routeInfo } from './ship.js';
 import { createScan, fireScan, stepScan, scanReady } from './scan.js';
+import { stormAt, STORM_DRAIN } from './storms.js';
 import { ACTION_CONFIRM, ACTION_PAUSE, ACTION_SCAN, ACTION_SURVEY, ACTION_REFUEL, ACTION_MUTE, ACTION_HELP, createInput, bindInput, takePressed, takeClick } from './input.js';
 import { createLog, stepLog, addEntry, showBanner, currentSol } from './log.js';
 import { createAudio, ensureAudio, resumeAudio, playScan, playDiscovery, playWarning, playClick, setHum, setMuted } from './audio.js';
-import { createRenderer, resizeRenderer, drawWorld } from './render.js';
+import { createRenderer, resizeRenderer, drawWorld, cameraFor } from './render.js';
 import { drawHUD, drawTitle, drawHelp, drawPause, drawEnd } from './hud.js';
 import { stageShot } from './shots.js';
 import { COLORS } from './config.js';
@@ -69,6 +80,9 @@ function newGame() {
     nearSite: null,
     route: null,
     survey: null,
+    inStorm: null,
+    stormWarned: false,
+    lowFuelWarned: false,
   };
 }
 
@@ -107,7 +121,7 @@ function endExpedition(complete, endText) {
 
 /** Start a survey of a site in range. */
 function startSurvey(site) {
-  game.survey = { site, elapsed: 0, seconds: SURVEY_SECONDS };
+  game.survey = { site, elapsed: 0, seconds: SURVEY_SECONDS, active: true };
 }
 
 /** Finish a survey: the discovery lands, the log grows, the map may change. */
@@ -156,6 +170,22 @@ function stepPlay(dt) {
   // Thrust and drift.
   stepShip(ship, input.thrust, dt);
   setHum(audio, ship.thrusting ? 1 : 0);
+
+  // Solar storms: inside one, the tank drains — a route through a storm
+  // is a decision, not a shortcut.
+  const storm = stormAt(world.storms, ship.x, ship.y);
+  if (storm && ship.fuel > 0) {
+    ship.fuel = Math.max(0, ship.fuel - STORM_DRAIN * dt);
+    game.inStorm = storm;
+    if (!game.stormWarned) {
+      game.stormWarned = true;
+      showBanner(log, 'SOLAR STORM', 'The swirl is burning fuel. Burn clear of it.', COLORS.red, 3);
+      playWarning(audio);
+    }
+  } else {
+    game.inStorm = null;
+    game.stormWarned = false;
+  }
 
   // The scanner answers.
   stepScan(scan, dt);
